@@ -129,6 +129,14 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="write a training-ready copy of the dataset without the flagged episodes (see --exclude-level)",
     )
+    c.add_argument(
+        "--learned",
+        action="store_true",
+        help="also train small policies on the data and flag episodes the rest of the dataset disagrees with",
+    )
+    c.add_argument(
+        "--learned-threshold", type=float, default=6.0, help="score above which --learned flags an episode (default 6)"
+    )
     c.add_argument("--fail-under", type=float, help="exit 1 if the score is below this (for CI)")
     c.add_argument(
         "--fail-on-error",
@@ -171,6 +179,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
             state_topic=args.state_topic,
             action_topic=args.action_topic,
             fetch_videos=args.videos or args.export_clean is not None,
+            learned=args.learned,
+            learned_threshold=args.learned_threshold,
         )
     except DatasetError as e:
         print(f"robolint: {e}", file=sys.stderr)
