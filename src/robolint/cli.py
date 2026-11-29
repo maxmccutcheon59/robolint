@@ -7,12 +7,13 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, ros2
 from .api import lint
 from .audit_report import write_audit_report
 from .badge import write_badge
 from .checks import Config
 from .dataset import DatasetError
+from .export import export_clean
 from .findings import ScoreWeights, Severity
 from .report import audit_markdown, write_exclude, write_html, write_json, write_text
 
@@ -34,6 +35,15 @@ def _common(p: argparse.ArgumentParser) -> None:
         help="change how much of the score a finding takes (0 to 1): KEY is error, warning or info "
         "(episode findings), dataset-error, dataset-warning or dataset-info, or a finding code "
         "such as IDLE_PADDING; repeatable",
+    )
+    r = p.add_argument_group("ROS 2 bags (an .mcap file, or a folder of bags, one per episode)")
+    r.add_argument(
+        "--state-topic",
+        help="topic with the measured joint state (default: /joint_states or the only JointState topic)",
+    )
+    r.add_argument(
+        "--action-topic",
+        help="topic with the commands sent to the robot (default: the busiest topic named like command, action, leader, joy)",
     )
     k = p.add_argument_group("columns (found automatically unless given)")
     k.add_argument(
@@ -113,8 +123,27 @@ def build_parser() -> argparse.ArgumentParser:
         default="error",
         help="minimum severity for --exclude-out (default: error)",
     )
+    c.add_argument(
+        "--export-clean",
+        type=Path,
+        metavar="DIR",
+        help="write a training-ready copy of the dataset without the flagged episodes (see --exclude-level)",
+    )
     c.add_argument("--fail-under", type=float, help="exit 1 if the score is below this (for CI)")
+    c.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="exit 1 if any episode or the dataset has an error-level finding (for CI)",
+    )
     c.add_argument("--no-color", action="store_true")
+
+    v = sub.add_parser("convert", help="convert ROS 2 bags (.mcap) to a LeRobot v3 dataset")
+    v.add_argument("source", help="an .mcap file or a folder of bags, one per episode")
+    v.add_argument("out", type=Path, help="new folder for the LeRobot dataset")
+    v.add_argument("--state-topic")
+    v.add_argument("--action-topic")
+    v.add_argument("--task", help="task description stored with every episode (default: the folder name)")
+    v.add_argument("--fps", type=float, help="frame rate to record (default: measured from the state topic)")
 
     a = sub.add_parser("audit", help="check many datasets and write a summary table")
     a.add_argument("sources", nargs="*", help="local folders or Hub repo ids")
@@ -139,11 +168,26 @@ def _cmd_check(args: argparse.Namespace) -> int:
             max_episodes=args.max_episodes,
             cache_mb=args.cache_mb,
             config=cfg,
+            state_topic=args.state_topic,
+            action_topic=args.action_topic,
+            fetch_videos=args.videos or args.export_clean is not None,
         )
     except DatasetError as e:
         print(f"robolint: {e}", file=sys.stderr)
         return 2
     write_text(result, color=False if args.no_color else None)
+    level = Severity.ERROR if args.exclude_level == "error" else Severity.WARNING
+    if "ros2" in result.extra:
+        r = result.extra["ros2"]
+        print(f"  ROS 2: state from {r['state_topic']}, actions from {r['action_topic'] or '(none)'}")
+        for note in r["notes"]:
+            print(f"  note: {note}")
+        bags = result.episode_sources()
+        bad = result.bad_episodes(level)
+        for e in bad[:20]:
+            print(f"  episode {e} = {bags.get(str(e), '?')}")
+        if len(bad) > 20:
+            print(f"  ... {len(bad) - 20} more (all listed in --json)")
     if args.json:
         write_json(result, args.json)
         print(f"  JSON report: {args.json}")
@@ -160,11 +204,51 @@ def _cmd_check(args: argparse.Namespace) -> int:
         write_badge(result.scores.grade, result.scores.dataset_score, args.badge)
         print(f"  Badge: {args.badge}")
     if args.exclude_out:
-        level = Severity.ERROR if args.exclude_level == "error" else Severity.WARNING
         n = write_exclude(result, args.exclude_out, level)
         print(f"  {n} episode indices written to {args.exclude_out}")
+    if args.export_clean:
+        drop = set(result.bad_episodes(level))
+        reasons: dict[int, list[str]] = {}
+        for f in result.findings:
+            if f.episode in drop and f.severity >= level:
+                reasons.setdefault(f.episode, []).append(f.code)
+        try:
+            summary = export_clean(result.dataset, args.export_clean, drop, reasons)
+        except DatasetError as e:
+            print(f"robolint: {e}", file=sys.stderr)
+            return 2
+        print(
+            f"  Clean dataset: {summary.out} ({summary.kept} episodes, {summary.frames:,} frames; "
+            f"{summary.dropped} dropped)"
+        )
     if args.fail_under is not None and result.scores.dataset_score < args.fail_under:
         return 1
+    if args.fail_on_error and (
+        result.scores.episodes_with_errors or any(f.severity >= Severity.ERROR for f in result.dataset_findings)
+    ):
+        return 1
+    return 0
+
+
+def _cmd_convert(args: argparse.Namespace) -> int:
+    out: Path = args.out
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        print(f"robolint convert: {out} already exists and is not empty", file=sys.stderr)
+        return 2
+    try:
+        conv = ros2.convert(
+            args.source, out, state_topic=args.state_topic, action_topic=args.action_topic, task=args.task, fps=args.fps
+        )
+    except DatasetError as e:
+        print(f"robolint convert: {e}", file=sys.stderr)
+        return 2
+    info = json.loads((out / "meta" / "info.json").read_text(encoding="utf-8"))
+    print(
+        f"Wrote {out}: {info['total_episodes']} episodes, {info['total_frames']:,} frames at {info['fps']} fps "
+        f"(state {conv.state_topic}, actions {conv.action_topic or '(none)'})"
+    )
+    for note in conv.warnings:
+        print(f"  note: {note}")
     return 0
 
 
@@ -198,6 +282,8 @@ def _cmd_audit(args: argparse.Namespace) -> int:
                 max_episodes=args.max_episodes,
                 cache_mb=args.cache_mb,
                 config=cfg,
+                state_topic=args.state_topic,
+                action_topic=args.action_topic,
             )
         except Exception as e:  # noqa: BLE001 - keep going across many datasets
             msg = str(e).replace("|", "/").replace("\n", " ")[:200]
@@ -224,6 +310,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "check":
         return _cmd_check(args)
+    if args.command == "convert":
+        return _cmd_convert(args)
     return _cmd_audit(args)
 
 

@@ -3,11 +3,13 @@
 [![CI](https://github.com/maxmccutcheon59/robolint/actions/workflows/ci.yml/badge.svg)](https://github.com/maxmccutcheon59/robolint/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/maxmccutcheon59/robolint/blob/main/LICENSE)
 
-**Quality checks for robot learning datasets.** Point it at any [LeRobot](https://github.com/huggingface/lerobot) dataset, local or on the Hugging Face Hub, and find out which episodes will quietly hurt your policy before you spend GPU hours training on them.
+**Quality checks for robot learning datasets.** Point it at any [LeRobot](https://github.com/huggingface/lerobot) dataset, local or on the Hugging Face Hub, or at your ROS 2 bags, and find out which episodes will quietly hurt your policy before you spend GPU hours training on them. Then get a clean, training-ready copy without them.
 
 ```bash
 pip install "robolint[all]"
 robolint check lerobot/svla_so101_pickplace --videos --html report.html
+robolint check lerobot/svla_so101_pickplace --export-clean ./pickplace_clean   # train on this
+robolint check ./bags/ --export-clean ./clean_lerobot                         # ROS 2 bags in, LeRobot out
 ```
 
 ```text
@@ -57,7 +59,7 @@ robolint finds them in seconds and tells you exactly which episodes to drop or f
 
 Every episode gets a 0–100 score and the dataset gets a score and letter grade (A ≥ 90, B ≥ 80, C ≥ 70, D ≥ 60). An **error** makes an episode unusable for training, so it scores 0; a **warning** keeps 85% of the score and **info** 98%. The dataset score is the average episode score, scaled down by dataset-level problems. The score is a summary of how many issues were found and how serious they are, not a measure of usable data or a prediction of training results; see [Scoring](#scoring).
 
-Supports LeRobot **v2.x** (per-episode files) and **v3.x** (chunked files) layouts.
+Supports LeRobot **v2.x** (per-episode files) and **v3.x** (chunked files) layouts, and **ROS 2 bags** (MCAP, no ROS install needed; see [ROS 2 bags](#ros-2-bags)).
 
 ## Usage
 
@@ -73,12 +75,17 @@ robolint check your-org/your-dataset --audit-report audit.html --client "Your Te
 # grade badge for your dataset card
 robolint check your-org/your-dataset --badge robolint.svg
 
+# Training-ready copy without the flagged episodes (renumbered, stats recomputed, videos kept)
+robolint check your-org/your-dataset --export-clean ./clean_dataset
+robolint check your-org/your-dataset --export-clean ./clean_dataset --exclude-level warning
+
 # List bad episodes so you can drop them before training
 robolint check your-org/your-dataset --exclude-out bad_episodes.txt
 robolint check your-org/your-dataset --exclude-out flagged.txt --exclude-level warning
 
 # Gate a data pipeline in CI
 robolint check ./my_dataset --fail-under 85
+robolint check ./my_dataset --fail-on-error
 
 # Spot-check a huge dataset: downloads only the files for the first N episodes
 robolint check cadene/droid_1.0.1 --max-episodes 200
@@ -107,7 +114,50 @@ for f in result.findings:
     print(f.episode, f.severity.label, f.code, f.message)
 ```
 
-Install options: `robolint` (local datasets), `robolint[hub]` (Hub downloads), `robolint[video]` (camera checks), `robolint[all]`.
+Install options: `robolint` (local datasets), `robolint[hub]` (Hub downloads), `robolint[video]` (camera checks), `robolint[ros2]` (ROS 2 bags), `robolint[all]`.
+
+## Clean export
+
+`--export-clean DIR` writes a complete LeRobot dataset without the episodes that have errors (or
+warnings too, with `--exclude-level warning`), ready to pass to `lerobot-train`:
+
+- kept episodes are renumbered 0..N-1, and the global frame index, episode metadata, totals and
+  splits are rewritten to match;
+- `meta/stats.json` is recomputed from the kept frames (mean, std, min, max, count and any
+  quantiles), so the dropped data no longer skews normalization;
+- camera files are kept: in v3 the episodes still point into the same video files (hard-linked
+  when on the same disk, so no extra space), in v2 each kept episode's video is copied under its
+  new number;
+- `meta/robolint_export.json` records which episodes were dropped, why, and the old to new numbering.
+
+Hub datasets are downloaded with their videos for the export. Tested by loading the exported copy
+of `lerobot/svla_so100_sorting` with LeRobot 0.7: every kept frame and camera image matches the
+original exactly.
+
+## ROS 2 bags
+
+Point robolint at an `.mcap` file or a folder of bags. Each bag is one episode: a single `.mcap`
+file, or a rosbag2 folder (`metadata.yaml` next to its `.mcap` files, as `ros2 bag record` writes
+them). No ROS installation is needed (`pip install "robolint[ros2]"`).
+
+```bash
+robolint check ./bags/                          # every check, per bag
+robolint check ./bags/ --state-topic /follower/joint_states --action-topic /leader/joint_states
+robolint convert ./bags/ ./my_lerobot_dataset --task "Pick up the cube"   # just convert
+```
+
+- **State**: a `sensor_msgs/JointState` topic not named like a command (`/joint_states` first).
+- **Actions**: the busiest supported topic named like a command (command, cmd, action, leader,
+  target, joy, teleop, setpoint, desired). Without one, actions are not checked and the report says so.
+- **Frames** follow the state topic's own messages, and each frame takes the latest command sent at
+  or before it, so dropped or late messages show up in the timing checks as they happened.
+  Timestamps come from message headers when set, otherwise from log times.
+- Supported types: `sensor_msgs/JointState`, `sensor_msgs/Joy`, `std_msgs/Float32MultiArray`
+  and `Float64MultiArray`, `trajectory_msgs/JointTrajectory`, `geometry_msgs/Twist(Stamped)` and
+  `Pose(Stamped)`. Camera topics are listed in the report; their images are not checked yet.
+
+The report maps each flagged episode back to its bag, and `--export-clean` turns the good bags into
+a LeRobot dataset in one step.
 
 ## Choosing columns
 
@@ -212,7 +262,7 @@ published findings).
 
 ## Exit codes
 
-`0` success · `1` score below `--fail-under` · `2` dataset could not be loaded.
+`0` success · `1` score below `--fail-under`, or an error-level finding with `--fail-on-error` · `2` dataset could not be loaded or exported.
 
 ## Security
 
