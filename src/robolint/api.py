@@ -111,6 +111,9 @@ def lint(
     state_topic: str | None = None,
     action_topic: str | None = None,
     fetch_videos: bool | None = None,
+    learned: bool = False,
+    learned_threshold: float = 6.0,
+    learned_top: float = 0.0,
 ) -> Result:
     """Check a dataset: a LeRobot folder or Hub repo id, or ROS 2 bags (an .mcap file or a folder of
     them, one bag per episode; `state_topic` / `action_topic` pick the topics when the automatic
@@ -156,6 +159,11 @@ def lint(
     findings: list[Finding] = []
     for check in all_checks(include_video=videos):
         findings.extend(check(ds, cfg))
+    if learned:
+        from . import learned as learned_check
+
+        errs = {f.episode for f in findings if f.episode is not None and f.severity >= Severity.ERROR}
+        findings.extend(learned_check.check(ds, errs, learned_threshold, learned_top))
     findings.sort(key=lambda f: (f.episode if f.episode is not None else -1, -int(f.severity), f.code))
     scores = score(findings, [ep.index for ep in ds.episodes], cfg.score_weights)
     return Result(

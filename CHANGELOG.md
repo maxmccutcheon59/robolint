@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **`--learned`** trains small policies on the data and flags episodes the rest of the dataset
+  disagrees with (`POLICY_OUTLIER`): demonstrations done wrong or inconsistently, which rules cannot
+  see. On a controlled benchmark, dropping them raised policy success by 4.6 points with no clean
+  episode dropped.
 - **Clean export.** `robolint check DATASET --export-clean DIR` writes a training-ready LeRobot
   dataset without the flagged episodes: renumbered episodes and frame index, rewritten episode
   metadata and totals, `meta/stats.json` recomputed from the kept frames, videos kept (v2 and v3),

@@ -22,6 +22,8 @@ HELP: dict[str, str] = {
     "FRAME_INDEX_GAP": "Frames missing from frame_index.",
     "FRAME_INDEX_DUPLICATE": "Repeated frame_index values; usually a bad merge.",
     "ACTION_SPIKE": "Single-step jumps far larger than normal motion: teleop glitches or bus errors. Smooth or trim.",
+    "POLICY_OUTLIER": "The rest of the data disagrees with this episode's actions. Review it; drop it if the task is done wrong.",
+    "LEARNED_SKIPPED": "Too few usable episodes to train the --learned policies.",
     "IDLE_PADDING": "Long idle lead-in/tail. Trim it; idle frames bias policies toward hesitating.",
     "GRIPPER_NEVER_ACTUATES": "Gripper never moves. Fine for pushing tasks; a red flag for pick-and-place.",
     "JOINT_AT_LIMIT": "The operator pushes a joint into its hard stop mid-task; the arm cannot follow the command.",

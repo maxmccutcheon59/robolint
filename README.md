@@ -75,6 +75,9 @@ robolint check your-org/your-dataset --audit-report audit.html --client "Your Te
 # grade badge for your dataset card
 robolint check your-org/your-dataset --badge robolint.svg
 
+# Also flag episodes the rest of the data disagrees with (trains small policies; see Learned check)
+robolint check your-org/your-dataset --learned
+
 # Training-ready copy without the flagged episodes (renumbered, stats recomputed, videos kept)
 robolint check your-org/your-dataset --export-clean ./clean_dataset
 robolint check your-org/your-dataset --export-clean ./clean_dataset --exclude-level warning
@@ -115,6 +118,26 @@ for f in result.findings:
 ```
 
 Install options: `robolint` (local datasets), `robolint[hub]` (Hub downloads), `robolint[video]` (camera checks), `robolint[ros2]` (ROS 2 bags), `robolint[all]`.
+
+## Learned check
+
+`--learned` trains three small policies (state to action) on every episode without errors and
+flags the episodes they fit far worse than the rest (`POLICY_OUTLIER`, a warning). These are
+demonstrations whose actions contradict what the others do in the same situations: the task done
+wrong or inconsistently, which no rule can see because every signal looks normal. On robolint's
+controlled benchmark of such faults (6 datasets x 4 training runs), dropping the episodes this
+signal ranks worst raised a behavior-cloning policy's success by 4.6 points with no clean episode
+dropped. It reads state and action only, so faults visible only in camera images are out of reach.
+`--learned-threshold` sets how far out an episode must be (default 6). A fixed cutoff misses many
+contradicting demos once a few extreme ones dominate, so for cleaning, rank instead: with robolint's
+errors dropped first, dropping the worst 15% of the rest raised success by 8.9 points (of 11.7
+possible) on the benchmark, with no clean episode dropped:
+
+```bash
+robolint check ./my_dataset --learned --learned-top 15 --export-clean ./clean --exclude-level warning
+```
+
+Ranking always flags that share, so use it when you expect bad demos, and review what it flags.
 
 ## Clean export
 
