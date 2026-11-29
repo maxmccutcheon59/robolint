@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, ros2
 from .checks import Config, all_checks
 from .dataset import Dataset, hub_blob_dirs, load_dataset, resolve_source
 from .findings import Finding, Scores, ScoreWeights, Severity, score
@@ -75,7 +75,22 @@ class Result:
             "episode_scores": {str(k): v for k, v in sorted(self.scores.episode_scores.items())},
             "findings": [f.to_dict() for f in self.findings],
             "seconds": round(self.seconds, 2),
+            **({"ros2": self.extra["ros2"] | {"episode_bags": self.episode_sources()}} if "ros2" in self.extra else {}),
         }
+
+    def episode_sources(self) -> dict[str, str]:
+        """Episode -> the bag it came from, for datasets read from ROS 2 bags."""
+        store = self.dataset.root / "meta" / "episodes"
+        if "ros2" not in self.extra or not store.is_dir():
+            return {}
+        import pyarrow.parquet as pq
+
+        out = {}
+        for f in sorted(store.rglob("*.parquet")):
+            t = pq.read_table(f, columns=["episode_index", "source_file"])
+            for e, s in zip(t.column(0).to_pylist(), t.column(1).to_pylist(), strict=True):
+                out[str(e)] = s
+        return out
 
 
 def columns_used(ds: Dataset) -> dict[str, list[str]]:
@@ -93,17 +108,39 @@ def lint(
     max_episodes: int | None = None,
     config: Config | None = None,
     cache_mb: float | None = None,
+    state_topic: str | None = None,
+    action_topic: str | None = None,
+    fetch_videos: bool | None = None,
 ) -> Result:
-    """Check a dataset. `cache_mb` caps the decoded frame data kept in memory (default 512 MB);
+    """Check a dataset: a LeRobot folder or Hub repo id, or ROS 2 bags (an .mcap file or a folder of
+    them, one bag per episode; `state_topic` / `action_topic` pick the topics when the automatic
+    choice is wrong). `fetch_videos` downloads a Hub dataset's videos without checking them (default: only
+    when `videos` is set), for exporting a complete copy. `cache_mb` caps the decoded frame data kept in memory (default 512 MB);
     datasets larger than that are re-read from disk as checks need them."""
     t0 = time.perf_counter()
     cfg = config or Config()
-    # Only a Hub download gets the relaxed symlink rule; a local folder keeps the strict one.
-    from_hub = not Path(str(source)).expanduser().exists()
-    root = resolve_source(
-        str(source), include_videos=videos, revision=revision, cache_dir=cache_dir, max_episodes=max_episodes
-    )
-    hub_blobs = hub_blob_dirs(root) if from_hub else None
+    extra: dict[str, Any] = {}
+    if ros2.is_ros2_source(source):
+        conv = ros2.convert(source, state_topic=state_topic, action_topic=action_topic)
+        root, hub_blobs = conv.root, None
+        extra["ros2"] = {
+            "state_topic": conv.state_topic,
+            "action_topic": conv.action_topic,
+            "camera_topics": conv.camera_topics,
+            "notes": conv.warnings,
+            "converted_to": str(conv.root),
+        }
+    else:
+        # Only a Hub download gets the relaxed symlink rule; a local folder keeps the strict one.
+        from_hub = not Path(str(source)).expanduser().exists()
+        root = resolve_source(
+            str(source),
+            include_videos=videos if fetch_videos is None else fetch_videos,
+            revision=revision,
+            cache_dir=cache_dir,
+            max_episodes=max_episodes,
+        )
+        hub_blobs = hub_blob_dirs(root) if from_hub else None
     ds = load_dataset(
         root,
         source=str(source),
@@ -128,5 +165,6 @@ def lint(
         scores=scores,
         videos_checked=videos,
         seconds=time.perf_counter() - t0,
+        extra=extra,
         weights=cfg.score_weights,
     )

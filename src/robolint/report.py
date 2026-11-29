@@ -153,7 +153,9 @@ def write_text(
             w(f"  (+{len(fs) - 1} more)\n" if len(fs) > 1 else "\n")
     bad = r.bad_episodes()
     if bad:
-        w(f"\n  {len(bad)} episodes have errors. Write them out with --exclude-out to drop them before training.\n")
+        w(
+            f"\n  {len(bad)} episodes have errors. Drop them before training: --export-clean DIR writes a clean copy (or --exclude-out lists them).\n"
+        )
     w(c(f"\n  checked in {r.seconds:.1f}s\n", _DIM))
 
 

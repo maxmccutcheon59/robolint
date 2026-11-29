@@ -3,6 +3,17 @@
 ## Unreleased
 
 ### Added
+- **Clean export.** `robolint check DATASET --export-clean DIR` writes a training-ready LeRobot
+  dataset without the flagged episodes: renumbered episodes and frame index, rewritten episode
+  metadata and totals, `meta/stats.json` recomputed from the kept frames, videos kept (v2 and v3),
+  and `meta/robolint_export.json` recording what was dropped and why. Verified by loading the
+  export of `lerobot/svla_so100_sorting` with LeRobot 0.7 and comparing frames and camera images
+  with the original.
+- **ROS 2 bags (MCAP).** `robolint check` accepts an `.mcap` file or a folder of bags (one per
+  episode) and runs every check on them without a ROS installation (`robolint[ros2]`). State and
+  command topics are picked automatically or given with `--state-topic` / `--action-topic`, and
+  findings name the bag. `robolint convert BAGS OUT` writes the bags as a LeRobot v3 dataset.
+- **`--fail-on-error`** exits 1 when any error-level finding is present, for CI.
 - **Grade badge.** `robolint check DATASET --badge robolint.svg` writes an SVG badge with the
   grade and score to show on a dataset card or README.
 - **Client-facing audit report.** `robolint check DATASET --audit-report audit.html --client NAME`

@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Max McCutcheon", email = "MaxMcCutcheon1@outlook.com" }]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "pyarrow>=14"]
-keywords = ["robotics", "lerobot", "dataset", "data-quality", "imitation-learning", "robot-learning"]
+keywords = ["robotics", "lerobot", "ros2", "mcap", "rosbag", "dataset", "data-quality", "imitation-learning", "robot-learning"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
@@ -32,8 +32,9 @@ classifiers = [
 [project.optional-dependencies]
 hub = ["huggingface_hub>=0.23"]
 video = ["av>=12"]
-all = ["huggingface_hub>=0.23", "av>=12"]
-dev = ["pytest>=8", "ruff>=0.5", "huggingface_hub>=0.23", "av>=12"]
+ros2 = ["mcap>=1.1", "mcap-ros2-support>=0.5"]
+all = ["huggingface_hub>=0.23", "av>=12", "mcap>=1.1", "mcap-ros2-support>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "huggingface_hub>=0.23", "av>=12", "mcap>=1.1", "mcap-ros2-support>=0.5"]
 
 [project.scripts]
 robolint = "robolint.cli:main"
