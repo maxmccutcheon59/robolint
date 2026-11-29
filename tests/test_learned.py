@@ -25,3 +25,10 @@ def test_cli_flag(tmp_path, capsys):
     src = make_dataset(tmp_path / "ds", n_eps=25, faults={3: ["state_unrelated"]})
     assert main(["check", str(src), "--learned", "--no-color"]) == 0
     assert "POLICY_OUTLIER" in capsys.readouterr().out
+
+
+def test_top_share_flags_the_worst_episodes(tmp_path):
+    src = make_dataset(tmp_path / "ds", n_eps=20, faults={5: ["state_unrelated"]})
+    r = lint(src, learned=True, learned_top=0.10)
+    flagged = sorted(f.episode for f in r.findings if f.code == "POLICY_OUTLIER")
+    assert len(flagged) == 2 and 5 in flagged

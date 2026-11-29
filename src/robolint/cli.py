@@ -137,6 +137,13 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument(
         "--learned-threshold", type=float, default=6.0, help="score above which --learned flags an episode (default 6)"
     )
+    c.add_argument(
+        "--learned-top",
+        type=float,
+        default=0.0,
+        metavar="PCT",
+        help="also flag the worst PCT percent of episodes by the --learned score (e.g. 15 before --export-clean)",
+    )
     c.add_argument("--fail-under", type=float, help="exit 1 if the score is below this (for CI)")
     c.add_argument(
         "--fail-on-error",
@@ -181,6 +188,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
             fetch_videos=args.videos or args.export_clean is not None,
             learned=args.learned,
             learned_threshold=args.learned_threshold,
+            learned_top=args.learned_top / 100,
         )
     except DatasetError as e:
         print(f"robolint: {e}", file=sys.stderr)
