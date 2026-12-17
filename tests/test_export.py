@@ -139,9 +139,9 @@ def test_trim_idle_cuts_padding_and_keeps_frames_aligned(tmp_path):
     assert np.allclose(ep.frames["action"], r.dataset.episodes[2].frames["action"][lead : 150 - tail])
     assert not [f for f in r2.findings if f.code == "IDLE_PADDING" and f.severity >= Severity.WARNING]
     assert not [f for f in r2.dataset_findings if f.severity >= Severity.WARNING]
-    t = pq.read_table(sorted((out / "data").rglob("*.parquet"))[0]).to_pandas()
-    e2 = t[t.episode_index == 2]
-    assert e2.frame_index.iloc[0] == 0 and abs(e2.timestamp.iloc[0]) < 1e-6
+    t = pq.read_table(sorted((out / "data").rglob("*.parquet"))[0])
+    m = t.column("episode_index").to_numpy() == 2
+    assert t.column("frame_index").to_numpy()[m][0] == 0 and abs(t.column("timestamp").to_numpy()[m][0]) < 1e-6
     rec = json.loads((out / "meta" / "robolint_export.json").read_text())
     assert rec["trimmed"] == [{"episode_index": 2, "lead_frames": lead, "tail_frames": tail}]
 
@@ -157,11 +157,11 @@ def test_trim_idle_moves_video_clip_boundaries(tmp_path):
     export_clean(r.dataset, out, set(), {}, trim=trim)
     r2 = lint(out, videos=True)  # video length, sync and frame checks all run against the moved boundaries
     assert not [f for f in r2.findings if f.code.startswith("VIDEO") and f.severity >= Severity.WARNING]
-    old = pq.read_table(sorted((src / "meta" / "episodes").rglob("*.parquet"))[0]).to_pandas()
-    new = pq.read_table(sorted((out / "meta" / "episodes").rglob("*.parquet"))[0]).to_pandas()
-    col = [c for c in new.columns if c.endswith("/from_timestamp")][0]
+    old = pq.read_table(sorted((src / "meta" / "episodes").rglob("*.parquet"))[0])
+    new = pq.read_table(sorted((out / "meta" / "episodes").rglob("*.parquet"))[0])
+    col = [c for c in new.column_names if c.endswith("/from_timestamp")][0]
     lead = trim[1][0]
-    assert abs(new[col][1] - (old[col][1] + lead / 30)) < 1e-6
+    assert abs(new.column(col).to_numpy()[1] - (old.column(col).to_numpy()[1] + lead / 30)) < 1e-6
 
 
 def test_trim_refused_on_v2(tmp_path):
