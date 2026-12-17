@@ -119,3 +119,52 @@ def test_export_from_ros2_bags(tmp_path, monkeypatch):
     assert main(["check", str(bags), "--export-clean", str(out)]) == 0
     r = lint(out)
     assert len(r.dataset.episodes) == 3 and r.bad_episodes(Severity.ERROR) == []
+
+
+def test_trim_idle_cuts_padding_and_keeps_frames_aligned(tmp_path):
+    from robolint.cli import idle_trims
+
+    src = make_dataset(tmp_path / "src", n_eps=5, faults={2: ["idle"], 3: ["dead"]})
+    r = lint(src)
+    trim = idle_trims(r, {3}, margin_s=0.25)
+    assert list(trim) == [2] and trim[2][0] > 50
+    out = tmp_path / "clean"
+    s = export_clean(r.dataset, out, {3}, {}, trim=trim)
+    lead, tail = trim[2]
+    assert s.trimmed_frames == lead + tail and s.frames == 4 * 150 - lead - tail
+
+    r2 = lint(out)
+    ep = r2.dataset.episodes[2]  # old 2 stays new 2 (old 3 was dropped after it)
+    assert ep.length == 150 - lead - tail
+    assert np.allclose(ep.frames["action"], r.dataset.episodes[2].frames["action"][lead : 150 - tail])
+    assert not [f for f in r2.findings if f.code == "IDLE_PADDING" and f.severity >= Severity.WARNING]
+    assert not [f for f in r2.dataset_findings if f.severity >= Severity.WARNING]
+    t = pq.read_table(sorted((out / "data").rglob("*.parquet"))[0]).to_pandas()
+    e2 = t[t.episode_index == 2]
+    assert e2.frame_index.iloc[0] == 0 and abs(e2.timestamp.iloc[0]) < 1e-6
+    rec = json.loads((out / "meta" / "robolint_export.json").read_text())
+    assert rec["trimmed"] == [{"episode_index": 2, "lead_frames": lead, "tail_frames": tail}]
+
+
+def test_trim_idle_moves_video_clip_boundaries(tmp_path):
+    pytest.importorskip("av")
+    src = make_dataset(tmp_path / "src", n_eps=3, videos=True, faults={1: ["idle"]})
+    r = lint(src, videos=True)
+    out = tmp_path / "clean"
+    from robolint.cli import idle_trims
+
+    trim = idle_trims(r, set())
+    export_clean(r.dataset, out, set(), {}, trim=trim)
+    r2 = lint(out, videos=True)  # video length, sync and frame checks all run against the moved boundaries
+    assert not [f for f in r2.findings if f.code.startswith("VIDEO") and f.severity >= Severity.WARNING]
+    old = pq.read_table(sorted((src / "meta" / "episodes").rglob("*.parquet"))[0]).to_pandas()
+    new = pq.read_table(sorted((out / "meta" / "episodes").rglob("*.parquet"))[0]).to_pandas()
+    col = [c for c in new.columns if c.endswith("/from_timestamp")][0]
+    lead = trim[1][0]
+    assert abs(new[col][1] - (old[col][1] + lead / 30)) < 1e-6
+
+
+def test_trim_refused_on_v2(tmp_path):
+    src = make_dataset(tmp_path / "src", version="v2.1", n_eps=3, faults={1: ["idle"]})
+    with pytest.raises(DatasetError):
+        export_clean(lint(src).dataset, tmp_path / "o", set(), {}, trim={1: (10, 0)})

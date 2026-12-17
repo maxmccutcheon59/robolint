@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **`--trim-idle`** (with `--export-clean`) repairs episodes instead of deleting them: idle
+  lead-in and tail frames are cut, keeping 0.25 s of rest at each end, by moving each clip's video
+  boundaries inward, with no re-encoding. LeRobot v3. Verified with LeRobot 0.7.1 that every frame
+  and camera image in the trimmed copy matches its source frame.
 - **`--learned`** trains small policies on the data and flags episodes the rest of the dataset
   disagrees with (`POLICY_OUTLIER`): demonstrations done wrong or inconsistently, which rules cannot
   see. On a controlled benchmark, dropping them raised policy success by 4.6 points with no clean

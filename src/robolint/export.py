@@ -7,6 +7,10 @@ trained on the copy is not normalized by the dropped data. Camera files are copi
 in v3 the kept episodes still point into the same video files (the dropped clips are simply no
 longer referenced); in v2 each kept episode's video is copied under its new number.
 meta/robolint_export.json records which episodes were dropped and why, and the old -> new numbering.
+
+With `trim`, idle lead-in and tail frames are also cut from kept episodes (v3 only). No video is
+re-encoded: each episode's clip boundaries (from_timestamp/to_timestamp) move inward, and its
+frame_index and timestamp restart at 0, so frames and images stay aligned.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ class ExportSummary:
     kept: int
     dropped: int
     frames: int
+    trimmed_frames: int = 0
 
 
 def _check_out(ds: Dataset, out: Path) -> None:
@@ -87,8 +92,16 @@ def _stats(values: list[np.ndarray], old: dict[str, Any]) -> dict[str, Any]:
     return {k: new.get(k, v) for k, v in old.items()} | {k: v for k, v in new.items() if k not in old}
 
 
-def export_clean(ds: Dataset, out: str | Path, drop: set[int], reasons: dict[int, list[str]]) -> ExportSummary:
-    """Write `ds` without the episodes in `drop` to the new folder `out`."""
+def export_clean(
+    ds: Dataset,
+    out: str | Path,
+    drop: set[int],
+    reasons: dict[int, list[str]],
+    trim: dict[int, tuple[int, int]] | None = None,
+) -> ExportSummary:
+    """Write `ds` without the episodes in `drop` to the new folder `out`.
+
+    trim: old episode index -> (frames to cut at the start, frames to cut at the end)."""
     if ds.format != "lerobot":
         raise DatasetError("--export-clean writes LeRobot datasets; this source is not one")
     if ds.partial:
@@ -115,7 +128,21 @@ def export_clean(ds: Dataset, out: str | Path, drop: set[int], reasons: dict[int
     top = max(present + list(drop)) + 1
     new_of = np.full(top, -1, dtype=np.int64)
     new_of[kept] = np.arange(len(kept))
-    lengths = {ep.index: ep.length for ep in ds.episodes}
+    src_len = {ep.index: ep.length for ep in ds.episodes}
+    cut = {e: (int(a), int(b)) for e, (a, b) in (trim or {}).items() if e in src_len and e not in drop and a + b > 0}
+    if cut and not v3:
+        raise DatasetError("trimming idle frames needs a LeRobot v3 dataset (v2 stores one video per episode)")
+    for e, (a, b) in cut.items():
+        if a < 0 or b < 0 or a + b >= src_len[e]:
+            raise DatasetError(f"cannot trim {a} + {b} frames from episode {e} of {src_len[e]}")
+    lead = np.zeros(top, dtype=np.int64)
+    tail = np.zeros_like(lead)
+    for e, (a, b) in cut.items():
+        lead[e], tail[e] = a, b
+    lengths = {e: n - int(lead[e]) - int(tail[e]) for e, n in src_len.items()}
+    fps = float(info.get("fps") or 0)
+    if cut and fps <= 0:
+        raise DatasetError("trimming needs the dataset's fps in meta/info.json")
     start = np.zeros(top, dtype=np.int64)
     acc = 0
     for e in kept:
@@ -150,6 +177,18 @@ def export_clean(ds: Dataset, out: str | Path, drop: set[int], reasons: dict[int
             k0 = done_in_ep.get(int(e), 0)
             within[m] = k0 + np.arange(int(m.sum()))
             done_in_ep[int(e)] = k0 + int(m.sum())
+        if cut:  # drop idle frames at either end, then renumber from the first kept frame
+            n_src = np.array([src_len.get(int(x), 0) for x in epi])
+            inside = (within >= lead[epi]) & (within < n_src - tail[epi])
+            if not inside.any():
+                continue
+            t = t.filter(pa.array(inside))
+            epi, within = epi[inside], within[inside] - lead[epi[inside]]
+            if "frame_index" in t.column_names:
+                t = _set(t, "frame_index", pa.array(within))
+            if "timestamp" in t.column_names:
+                ts = np.asarray(t.column("timestamp").to_numpy(zero_copy_only=False), dtype=np.float64)
+                t = _set(t, "timestamp", pa.array(ts - lead[epi] / fps))
         t = _set(t, "episode_index", pa.array(new_of[epi]))
         if "index" in t.column_names:
             t = _set(t, "index", pa.array(start[epi] + within))
@@ -202,6 +241,12 @@ def export_clean(ds: Dataset, out: str | Path, drop: set[int], reasons: dict[int
                 t = _set(t, "dataset_to_index", pa.array(start[e] + np.array([lengths[int(x)] for x in e])))
             if "length" in t.column_names:
                 t = _set(t, "length", pa.array([lengths[int(x)] for x in e]))
+            if cut:  # move each trimmed clip's boundaries inward; the video files stay as they are
+                for name in t.column_names:
+                    if name.startswith("videos/") and name.endswith(("/from_timestamp", "/to_timestamp")):
+                        v = np.asarray(t.column(name).to_numpy(zero_copy_only=False), dtype=np.float64)
+                        shift = lead[e] / fps if name.endswith("from_timestamp") else -tail[e] / fps
+                        t = _set(t, name, pa.array(v + shift))
             dst = out / f.relative_to(root)
             dst.parent.mkdir(parents=True, exist_ok=True)
             pq.write_table(t, dst)
@@ -272,6 +317,10 @@ def export_clean(ds: Dataset, out: str | Path, drop: set[int], reasons: dict[int
         "source": ds.source,
         "dropped": [{"episode_index": e, "codes": sorted(set(reasons.get(e, [])))} for e in dropped],
         "new_episode_index": {str(e): int(new_of[e]) for e in kept},
+        "trimmed": [
+            {"episode_index": int(new_of[e]), "lead_frames": a, "tail_frames": b} for e, (a, b) in sorted(cut.items())
+        ],
     }
     (meta / "robolint_export.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-    return ExportSummary(out=out, kept=len(kept), dropped=len(dropped), frames=frames)
+    trimmed = sum(a + b for a, b in cut.values())
+    return ExportSummary(out=out, kept=len(kept), dropped=len(dropped), frames=frames, trimmed_frames=trimmed)

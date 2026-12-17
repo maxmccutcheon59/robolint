@@ -8,7 +8,7 @@
 ```bash
 pip install "robolint[all]"
 robolint check lerobot/svla_so101_pickplace --videos --html report.html
-robolint check lerobot/svla_so101_pickplace --export-clean ./pickplace_clean   # train on this
+robolint check lerobot/svla_so101_pickplace --export-clean ./pickplace_clean --trim-idle   # train on this
 robolint check ./bags/ --export-clean ./clean_lerobot                         # ROS 2 bags in, LeRobot out
 ```
 
@@ -156,6 +156,22 @@ warnings too, with `--exclude-level warning`), ready to pass to `lerobot-train`:
 Hub datasets are downloaded with their videos for the export. Tested by loading the exported copy
 of `lerobot/svla_so100_sorting` with LeRobot 0.7: every kept frame and camera image matches the
 original exactly.
+
+### Repair instead of delete: `--trim-idle`
+
+Long idle lead-ins and tails teach a policy to hesitate, but the rest of the episode is usually a
+good demonstration, and the [filtering study](https://github.com/maxmccutcheon59/robolint/blob/main/studies/filtering_bc/README.md)
+found that deleting such episodes does worse than keeping them. Add `--trim-idle` to cut the idle
+frames instead:
+
+```bash
+robolint check your-org/your-dataset --export-clean ./clean --trim-idle
+```
+
+Each episode flagged `IDLE_PADDING` keeps 0.25 s of rest before motion starts and after it ends.
+Nothing is re-encoded: the episode's clip boundaries in the video files move inward, and its
+`frame_index` and `timestamp` restart at 0. Needs LeRobot v3. Tested with LeRobot 0.7.1: in the
+trimmed copy, every frame's action and camera image matches the source frame it came from.
 
 ## ROS 2 bags
 

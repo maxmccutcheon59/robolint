@@ -130,6 +130,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="write a training-ready copy of the dataset without the flagged episodes (see --exclude-level)",
     )
     c.add_argument(
+        "--trim-idle",
+        action="store_true",
+        help="with --export-clean, also cut idle lead-in and tail frames from kept episodes, keeping "
+        "0.25 s before motion starts and after it ends (LeRobot v3; videos are not re-encoded)",
+    )
+    c.add_argument(
         "--learned",
         action="store_true",
         help="also train small policies on the data and flag episodes the rest of the dataset disagrees with",
@@ -230,14 +236,17 @@ def _cmd_check(args: argparse.Namespace) -> int:
         for f in result.findings:
             if f.episode in drop and f.severity >= level:
                 reasons.setdefault(f.episode, []).append(f.code)
+        trim = idle_trims(result, drop, margin_s=0.25) if args.trim_idle else None
         try:
-            summary = export_clean(result.dataset, args.export_clean, drop, reasons)
+            summary = export_clean(result.dataset, args.export_clean, drop, reasons, trim=trim)
         except DatasetError as e:
             print(f"robolint: {e}", file=sys.stderr)
             return 2
         print(
             f"  Clean dataset: {summary.out} ({summary.kept} episodes, {summary.frames:,} frames; "
-            f"{summary.dropped} dropped)"
+            f"{summary.dropped} dropped"
+            + (f", {summary.trimmed_frames:,} idle frames trimmed" if args.trim_idle else "")
+            + ")"
         )
     if args.fail_under is not None and result.scores.dataset_score < args.fail_under:
         return 1
@@ -246,6 +255,21 @@ def _cmd_check(args: argparse.Namespace) -> int:
     ):
         return 1
     return 0
+
+
+def idle_trims(result, drop: set[int], margin_s: float = 0.25) -> dict[int, tuple[int, int]]:
+    """Frames to cut from each kept episode with IDLE_PADDING, leaving margin_s of rest at each end."""
+    fps = float(result.dataset.fps or 0)
+    keep = max(0, round(margin_s * fps)) if fps > 0 else 0
+    out: dict[int, tuple[int, int]] = {}
+    for f in result.findings:
+        if f.code != "IDLE_PADDING" or f.episode is None or f.episode in drop:
+            continue
+        lead = max(0, int(f.details.get("lead_frames", 0) or 0) - keep)
+        tail = max(0, int(f.details.get("tail_frames", 0) or 0) - keep)
+        if lead + tail:
+            out[f.episode] = (lead, tail)
+    return out
 
 
 def _cmd_convert(args: argparse.Namespace) -> int:
