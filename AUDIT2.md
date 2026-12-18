@@ -1,7 +1,10 @@
-# Robot data audit #2: 47 more public LeRobot datasets
+# Robot data audit #2: 47 public LeRobot datasets
 
 *robolint on 47 real-world LeRobot datasets from companies, research labs and the community:
 11,128 episodes, up to the first 300 of each. November 2026.*
+
+*39 of the 47 are new. The other 8 were also in the first audit and were checked again here, so the
+two audits together cover 57 different datasets and 14,580 episodes, counting each dataset once.*
 
 The [first audit](AUDIT.md) looked at 18 of the most-downloaded LeRobot datasets. This one goes
 wider: data released by robotics companies, research labs, the RoboCOIN multi-robot collection,
@@ -36,7 +39,8 @@ and community recordings on SO-100/SO-101, YAM and ALOHA-style arms.
 | SO-101-robot-learning/so101_pick_place | C (71.1) | 0 of 50 | info.json declares 0 episodes and 0 frames; idle padding in 32 of 50 |
 | mliu48/telearms-yam-cube-v4 | B (93.7) | 7 of 300 | 7 likely failed grasps on the left gripper |
 
-The first three were also in the first audit; their problems are still there.
+The first three, and SO-101-robot-learning/so101_pick_place, were also in the first audit; their
+problems are still there.
 
 ## Read these with care
 

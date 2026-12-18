@@ -32,7 +32,7 @@ robolint report: demo_ds
 
 *(Output from a test dataset with deliberately injected faults.)*
 
-**New: [What's broken in public robot learning data](https://github.com/maxmccutcheon59/robolint/blob/main/AUDIT.md)**, an audit of 18 public LeRobot datasets.
+**New: [What's broken in public robot learning data](https://github.com/maxmccutcheon59/robolint/blob/main/AUDIT.md)**, an audit of 18 public LeRobot datasets, and [audit #2](https://github.com/maxmccutcheon59/robolint/blob/main/AUDIT2.md), which covers 47 (8 of them re-checked from the first). Together: 57 different datasets and 14,580 episodes.
 
 [![Data quality scores for 18 public LeRobot datasets](https://raw.githubusercontent.com/maxmccutcheon59/robolint/main/docs/audit-scores.png)](https://github.com/maxmccutcheon59/robolint/blob/main/AUDIT.md)
 
@@ -321,7 +321,7 @@ published findings). The grade caps lower two grades: lerobot/svla_so100_stackin
 
 ## Security
 
-Datasets are treated as untrusted input: no pickle, no code execution, file paths from metadata are confined to the dataset folder, and every string in HTML reports is escaped. Report vulnerabilities to MaxMcCutcheon1@outlook.com.
+Datasets are treated as untrusted input: no pickle, no code execution, file paths from metadata are confined to the dataset folder, and every string in HTML reports is escaped. Report vulnerabilities to max@eidran.com.
 
 ## License
 

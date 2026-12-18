@@ -91,4 +91,4 @@ robolint checks timing (dropped frames, timestamps), actions and state (dead epi
 
 Thresholds are judgment calls, so findings are a starting point for review, not a verdict. If you maintain one of these datasets and think a finding is wrong, please [open an issue](https://github.com/maxmccutcheon59/robolint/issues).
 
-*Audit by Max McCutcheon. Contact: MaxMcCutcheon1@outlook.com.*
+*Audit by Max McCutcheon. Contact: max@eidran.com.*
