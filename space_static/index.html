@@ -42,7 +42,7 @@ code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:13px}
   <div class="card" style="margin-top:18px">
     <strong>Training on your own robot data?</strong>
     <span class="muted">Send me a dataset (public or private) and I'll check it with robolint and walk you through what's broken: free for early teams.</span>
-    <div style="margin-top:8px"><a href="mailto:MaxMcCutcheon1@outlook.com?subject=robolint%20audit%20request">Request an audit</a> · Max McCutcheon</div>
+    <div style="margin-top:8px"><a href="mailto:max@eidran.com?subject=robolint%20audit%20request">Request an audit</a> · Max McCutcheon</div>
   </div>
 
   <h2>Audit results: 18 public datasets</h2>
@@ -205,7 +205,7 @@ async function runLive() {
       note.className = "muted";
       note.textContent = " · a summary for your team: grade, what to remove, what to fix. Want this for your private data? ";
       const mail = document.createElement("a");
-      mail.href = "mailto:MaxMcCutcheon1@outlook.com?subject=" + encodeURIComponent("robolint audit request: " + id);
+      mail.href = "mailto:max@eidran.com?subject=" + encodeURIComponent("robolint audit request: " + id);
       mail.textContent = "Request an audit";
       bar.append(a, note, mail);
       live.prepend(bar);

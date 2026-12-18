@@ -58,7 +58,7 @@ async def run(text, quick, max_episodes, progress):
     prefix = f"{sub}/" if sub else ""
     progress("Listing dataset files…")
     listed = await _list_files(repo_id, sub)
-    sizes = {p[len(prefix):]: s for p, s in listed.items() if p.startswith(prefix)}
+    sizes = {p[len(prefix) :]: s for p, s in listed.items() if p.startswith(prefix)}
     if "meta/info.json" not in sizes:
         folders = sorted({p.split("/")[0] for p in sizes if p.endswith("/meta/info.json")})
         hint = f" It holds LeRobot datasets in subfolders; try {repo_id}/{folders[0]}" if folders else ""
